@@ -11,6 +11,7 @@ from harness.verifier import verify
 
 PROMPTS = Path(__file__).resolve().parent / "prompts"
 REFUSED = 429
+MAX_CALLS = 2
 
 
 @dataclass
@@ -31,11 +32,13 @@ def complete(slm_url: str, prompt: str, max_tokens: int, stop: list[str]) -> Rep
                 json={"model": "slm", "prompt": prompt, "max_tokens": max_tokens, "stop": stop},
             )
     except httpx.HTTPError as exc:
-        return Reply("", failed=f"the model call failed ({type(exc).__name__})", cap=max_tokens)
+        return Reply("", failed=f"the model call failed ({type(exc).__name__})", cap=max_tokens, silent=True)
     if response.status_code == REFUSED:
         return Reply("", failed="the model call limit for this item is reached", cap=max_tokens, final=True)
     if response.status_code != 200:
-        return Reply("", failed=f"the model call failed with status {response.status_code}", cap=max_tokens)
+        return Reply(
+            "", failed=f"the model call failed with status {response.status_code}", cap=max_tokens, silent=True
+        )
     try:
         data = response.json()
     except ValueError:
@@ -63,23 +66,23 @@ def run_harness(
     config: dict[str, Any],
 ) -> HarnessResult:
     max_tokens = int((config.get("slm") or {}).get("max_new_tokens") or 256)
-    max_steps = int((config.get("harness") or {}).get("max_steps") or 3)
+    limits = config.get("harness") or {}
+    calls = min(int(limits.get("max_steps") or MAX_CALLS), int(limits.get("max_model_calls") or MAX_CALLS))
     kind = "task"
     draft = ""
     errors = ""
     trace: list[str] = []
     replies: list[Reply] = []
-    for step in range(1, max_steps + 1):
+    for step in range(1, calls + 1):
         prompt = adapter.render(PROMPTS, kind, task, draft=draft, errors=errors, tools_url=tools_url)
         reply = complete(slm_url, prompt, adapter.max_tokens(task, max_tokens), adapter.stop)
         replies.append(reply)
-        if reply.failed or reply.cut_short:
-            errors = reply.failed or "the reply was cut off before the model finished"
+        if reply.failed:
+            errors = reply.failed
             trace.append(f"step {step}: {errors}")
-            if reply.final:
-                break
-            kind = "task"
-            continue
+            if reply.silent and step == 1:
+                continue
+            break
         verdict = verify(adapter, reply.text, task, tools_url, reply)
         trace.append(f"step {step}: {'ok' if verdict.ok else verdict.reason}")
         if verdict.ok:
@@ -93,7 +96,7 @@ def run_harness(
         errors = verdict.reason
         draft = adapter.draft(reply.text)
         kind = verdict.next
-        if not kind:
+        if not kind or not draft:
             break
     return HarnessResult(
         answer=adapter.settle(replies, task),

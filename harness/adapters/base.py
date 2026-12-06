@@ -26,6 +26,7 @@ class Reply:
     tokens: int = 0
     cap: int = 0
     final: bool = False
+    silent: bool = False
 
     @property
     def cut_short(self) -> bool:
