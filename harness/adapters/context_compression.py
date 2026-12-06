@@ -211,8 +211,7 @@ class CompressionAdapter(Adapter):
     stop = ["<|end_of_text|>", "<|start_of_role|>"]
 
     def max_tokens(self, task: dict[str, Any], default: int) -> int:
-        budget = budget_of(task)
-        return min(default, budget) if budget else default
+        return budget_of(task) or default
 
     def repair_tokens(self, task: dict[str, Any], default: int) -> int:
         return budget_of(task) or default
