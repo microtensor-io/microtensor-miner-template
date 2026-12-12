@@ -2,9 +2,7 @@ from __future__ import annotations
 
 import json
 import re
-import threading
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -33,7 +31,6 @@ HEAD_CHARS = 500
 EXTRACT_CHARS = 60_000
 GROUND_BATCH = 40
 MAX_QUOTE = 300
-WORKERS = 4
 WHOLE_PAGE = [0.0, 0.0, 1.0, 1.0]
 COMMENT = re.compile(r"<!--(.*?)-->", re.S)
 NUMBER = re.compile(r"[^0-9eE+\-.]")
@@ -214,19 +211,16 @@ class Budget:
     left: int
     used: int = 0
     log: list[str] = field(default_factory=list)
-    lock: threading.Lock = field(default_factory=threading.Lock)
 
     def take(self) -> bool:
-        with self.lock:
-            if self.left < 1:
-                return False
-            self.left -= 1
-            self.used += 1
-            return True
+        if self.left < 1:
+            return False
+        self.left -= 1
+        self.used += 1
+        return True
 
     def stop(self) -> None:
-        with self.lock:
-            self.left = 0
+        self.left = 0
 
 
 def ask(call: Call, budget: Budget, prompt: str, tokens: int, images: list[str], label: str, tries: int = 2) -> Reply | None:
@@ -418,8 +412,7 @@ class DocumentAdapter(Adapter):
 
     def parse(self, images: list[str], call: Call, budget: Budget) -> list[str]:
         prompts = [chat(INSTRUCTION, f"Page {n}", image=True) for n in range(1, len(images) + 1)]
-        with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-            replies = list(pool.map(lambda pair: ask(call, budget, pair[0], PARSE_TOKENS, [pair[1]], f"parse {pair[2]}", tries=1), zip(prompts, images, range(1, len(images) + 1))))
+        replies = [ask(call, budget, prompts[index], PARSE_TOKENS, [image], f"parse {index + 1}", tries=1) for index, image in enumerate(images)]
         pages = []
         for index, reply in enumerate(replies):
             if reply is None and budget.left > len(images):
@@ -492,14 +485,14 @@ class DocumentAdapter(Adapter):
             prompt = chat(template("ground_system"), template("ground", page=page, citations=listing), image=True)
             return page, ask(call, budget, prompt, GROUND_TOKENS, [images[page - 1]], f"ground {page}", tries=1)
 
-        with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-            for page, reply in pool.map(one, jobs):
-                parsed = json_of(reply.text) if reply is not None else None
-                found = parsed.get("boxes") if isinstance(parsed, dict) else None
-                for entry in found if isinstance(found, list) else []:
-                    if not isinstance(entry, dict) or not isinstance(entry.get("field_path"), str):
-                        continue
-                    box = clean_box(entry.get("bbox"))
-                    if box is not None:
-                        boxes.setdefault((page, entry["field_path"]), box)
+        for job in jobs:
+            page, reply = one(job)
+            parsed = json_of(reply.text) if reply is not None else None
+            found = parsed.get("boxes") if isinstance(parsed, dict) else None
+            for entry in found if isinstance(found, list) else []:
+                if not isinstance(entry, dict) or not isinstance(entry.get("field_path"), str):
+                    continue
+                box = clean_box(entry.get("bbox"))
+                if box is not None:
+                    boxes.setdefault((page, entry["field_path"]), box)
         return boxes
