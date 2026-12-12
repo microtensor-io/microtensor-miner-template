@@ -71,6 +71,14 @@ For `ctx_compress`, the arena page is the source of truth for the format, the bu
   It stops at once when either server is not answering, and it reports how many probe questions failed.
 - **Training.** Pairs run to about 126,000 tokens. `train.py` trains at the length of the longest pair unless you pass `--max-length`, and it leaves out longer pairs instead of cutting their completions, so a full run needs a GPU with a lot of memory. A smaller `--max-length` trains on the shorter sessions only and prints how many pairs it left out. LoRA covers every linear layer of the Granite hybrid base. AutoAWQ does not support that architecture, so ship the merged bf16 weights with `compress.py --method none`: about 6.4 GB, inside the arena's 24 GB envelope.
 
+For `doc_parse-4b-general`, the arena page is the source of truth: [doc_parse-4b-general in microtensor-arenas](https://github.com/microtensor-io/microtensor-arenas/tree/main/doc_parse-4b-general). When it and this README differ, the arena wins. Set `"adapter": "document_intelligence"` in `config.json`. The adapter runs its own pipeline instead of the task and retry loop above:
+
+- **Parse.** One call per page with the page image, in the specialist's prompt: the parsing instruction from `schema/input.json` as the system message and `Page N` as the user message, thinking off. A page whose call fails gets one more call while the budget allows.
+- **Split and classify.** One text call with the start of each page's Markdown and the type list, answering `{"segments": [{"pages": [...], "type": "..."}]}`. If that answer is unusable, pages are grouped by their header comments and typed by the words of each type's description.
+- **Extract.** One text call per segment with its Markdown, each page opened by `<!-- page N -->`, and the type's JSON Schema, answering `{"data": {...}, "citations": [...]}`, with one more call after a fault. The data is fitted to the schema before it is returned, so the answer always validates.
+- **Ground.** One call per page that has citations, with the page image and its quotes, answering boxes as fractions of the page. A citation with no box gets the whole page.
+- **Budget.** The arena allows 4 model calls per page of the file, pooled, and refuses more; the adapter counts its calls and stops before the limit. A call that sends an image sends exactly one page image, as the arena rendered it, in the request's `images` list, with one `<|vision_start|><|image_pad|><|vision_end|>` mark in the prompt.
+
 ## Steps
 
 1. Read the arena definition: `GET https://api.microtensor.cloud/v2/arenas/<arena>` gives the task, the base model and its licence, the tools, the budgets and the item counts.

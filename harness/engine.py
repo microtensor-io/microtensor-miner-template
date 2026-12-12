@@ -12,6 +12,7 @@ from harness.verifier import verify
 PROMPTS = Path(__file__).resolve().parent / "prompts"
 REFUSED = 429
 MAX_CALLS = 2
+LONG_CALL = 600.0
 
 
 @dataclass
@@ -24,13 +25,20 @@ class HarnessResult:
     attempts: list[str] = field(default_factory=list)
 
 
-def complete(slm_url: str, prompt: str, max_tokens: int, stop: list[str]) -> Reply:
+def complete(
+    slm_url: str,
+    prompt: str,
+    max_tokens: int,
+    stop: list[str],
+    images: list[str] | None = None,
+    timeout: float = 120.0,
+) -> Reply:
+    body: dict[str, Any] = {"model": "slm", "prompt": prompt, "max_tokens": max_tokens, "stop": stop}
+    if images:
+        body["images"] = list(images)
     try:
-        with httpx.Client(timeout=120.0) as http:
-            response = http.post(
-                slm_url.rstrip("/") + "/v1/completions",
-                json={"model": "slm", "prompt": prompt, "max_tokens": max_tokens, "stop": stop},
-            )
+        with httpx.Client(timeout=timeout) as http:
+            response = http.post(slm_url.rstrip("/") + "/v1/completions", json=body)
     except httpx.HTTPError as exc:
         return Reply("", failed=f"the model call failed ({type(exc).__name__})", cap=max_tokens, silent=True)
     if response.status_code == REFUSED:
@@ -65,6 +73,14 @@ def run_harness(
     tools_url: str,
     config: dict[str, Any],
 ) -> HarnessResult:
+    pipeline = getattr(adapter, "run", None)
+    if callable(pipeline):
+        answer, verified, errors, trace, steps = pipeline(
+            task,
+            lambda prompt, tokens, stop, images: complete(slm_url, prompt, tokens, stop, images, LONG_CALL),
+            config,
+        )
+        return HarnessResult(answer=answer, verified=verified, errors=errors, trace=trace, steps=steps)
     max_tokens = int((config.get("slm") or {}).get("max_new_tokens") or 256)
     limits = config.get("harness") or {}
     calls = min(int(limits.get("max_steps") or MAX_CALLS), int(limits.get("max_model_calls") or MAX_CALLS))

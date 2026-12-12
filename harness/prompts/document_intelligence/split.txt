@@ -1,0 +1,12 @@
+The file has {pages} pages. Below is the start of each page's text, each opened by <!-- page N -->.
+
+Document types:
+{types}
+
+Pages:
+{heads}
+
+Group the pages into documents. Each document is a run of consecutive pages, and the runs cover every page once, in order. A new document usually starts with a new title, a new sender or page numbering that starts again at 1. Give each document the name of the type that fits it best, or other when none fits.
+
+Answer with JSON only, in this form:
+{{"segments": [{{"pages": [1, 2], "type": "invoice"}}, {{"pages": [3], "type": "other"}}]}}
