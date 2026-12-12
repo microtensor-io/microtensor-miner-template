@@ -1,0 +1,10 @@
+Document types and their JSON Schemas:
+{types}
+
+Draft answer:
+{draft}
+
+Problems found:
+{errors}
+
+Return the corrected answer in the same form, {{"segments": [...]}}: segments that cover pages 1 to {pages} once, in order, each with pages, type, data valid against the type's schema (null for other) and citations with field_path, page, bbox and quote. Keep every value of the draft that no problem names.

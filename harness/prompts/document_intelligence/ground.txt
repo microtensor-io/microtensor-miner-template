@@ -1,0 +1,6 @@
+This is page {page}. For each entry below, find the quoted text on the page and give the box around it as [x, y, width, height], fractions of the page width and height from 0 to 1, origin top left.
+
+{citations}
+
+Answer with JSON only, in this form:
+{{"boxes": [{{"field_path": "line_items[0].amount", "bbox": [0.62, 0.41, 0.1, 0.02]}}]}}

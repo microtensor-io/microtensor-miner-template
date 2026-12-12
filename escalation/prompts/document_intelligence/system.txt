@@ -1,0 +1,1 @@
+You repair a structured extraction from a document of {pages} pages. Answer with JSON only, in at most {limit} tokens.

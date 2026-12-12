@@ -1,0 +1,1 @@
+You split a file of pages into its separate documents and name the type of each. Answer with JSON only.

@@ -1,0 +1,1 @@
+You find text on a page image and give its position. Answer with JSON only.
